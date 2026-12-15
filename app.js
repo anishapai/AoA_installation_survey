@@ -13,6 +13,7 @@
   const fields = [];       // registry: what to send, in column order
   const watchers = [];     // re-render callbacks, run after every change
   const stoppers = [];     // stop any recording when leaving a step
+  const checks = [];       // input checks: { step, conds, run() -> error text or '' }
   const ctx = { step: null, conds: [] };
   let meta = { id: uid(), started: Date.now() };
   let current = 'welcome';
@@ -144,17 +145,53 @@
     return out;
   }
 
+  /** A one-line text box. Optional: filter(value) tidies what is typed; validate(value) returns an error message or ''. */
   function textInput(key, placeholder, type = 'text', extra = {}) {
     reg(key);
-    const el = h('input', { class: 'field', type, placeholder, maxlength: 500, ...extra });
+    const { filter, validate, ...attrs } = extra;
+    const el = h('input', { class: 'field', type, placeholder, maxlength: 500, ...attrs });
     el.value = A[key] || '';
-    el.addEventListener('input', () => set(key, el.value.trim() ? el.value : undefined));
-    return el;
+    watchers.push(() => { if (document.activeElement !== el) el.value = A[key] || ''; });
+    if (!validate) {
+      el.addEventListener('input', () => set(key, el.value.trim() ? el.value : undefined));
+      return el;
+    }
+    const errId = 'err_' + key;
+    const err = h('p', { class: 'field-error', id: errId, 'aria-live': 'polite' });
+    const wrap = h('div', { class: 'field-wrap' }, el, err);
+    const show = msg => {
+      err.textContent = msg;
+      el.classList.toggle('invalid', !!msg);
+      if (msg) el.setAttribute('aria-describedby', errId); else el.removeAttribute('aria-describedby');
+    };
+    const run = () => { const v = el.value.trim(); return v ? validate(v) : ''; };
+    el.addEventListener('input', () => {
+      if (filter) { const f = filter(el.value); if (f !== el.value) el.value = f; }
+      set(key, el.value.trim() ? el.value.trim() : undefined);
+      if (err.textContent) show(run());        // once an error shows, clear it as soon as it is fixed
+    });
+    el.addEventListener('blur', () => show(run()));
+    checks.push({ step: ctx.step, conds: ctx.conds.slice(), run, show, el });
+    return wrap;
+  }
+
+  const digitsOnly = v => v.replace(/\D/g, '');
+  function checkBand(v) {
+    return /^\d{1,8}$/.test(v) ? '' : 'Please enter just the number on your band (digits only).';
+  }
+  function checkEmail(v) {
+    return /^[^\s@]+@[^\s@]+\.[^\s@.]{2,}$/.test(v) ? '' : 'That doesn’t look like an email address. Please check it, e.g. name@example.com.';
+  }
+  function checkPhone(v) {
+    const digits = v.replace(/\D/g, '');
+    if (!/^\+?[\d\s().-]+$/.test(v)) return 'Please use only numbers, spaces and +.';
+    return digits.length >= 8 && digits.length <= 15 ? '' : 'Please enter a full phone number, with the country code if outside India.';
   }
   function textArea(key, placeholder, rows = 5, id) {
     reg(key);
     const el = h('textarea', { class: 'field', placeholder, rows, maxlength: 5000, id });
     el.value = A[key] || '';
+    watchers.push(() => { if (document.activeElement !== el) el.value = A[key] || ''; });
     el.addEventListener('input', () => set(key, el.value.trim() ? el.value : undefined));
     return el;
   }
@@ -587,7 +624,7 @@
     choice('attended', ['Yes', 'No'], { variant: 'big' }),
     reveal(attended, () => h('div', { class: 'reveal-pad' },
       h('label', { class: 'field-label', for: 'band' }, 'Please enter the number on your band'),
-      textInput('wristband_number', 'Band number', 'text', { id: 'band', inputmode: 'numeric', autocomplete: 'off' }),
+      textInput('wristband_number', 'Band number', 'text', { id: 'band', inputmode: 'numeric', pattern: '[0-9]*', autocomplete: 'off', maxlength: 8, filter: digitsOnly, validate: checkBand }),
       h('div', { class: 'or-sep' }, 'or'),
       photo('wristband_photo', 'Take a picture of your wristband'))),
   ]);
@@ -760,7 +797,10 @@
 
   step('contact', 'Stay in touch', () => [
     Q('We would love to contact you and ask you more about your experience', 'Please enter a phone number or email if you are willing to be contacted.', { optional: true }),
-    textInput('contact', 'Phone number or email', 'text', { autocomplete: 'email' }),
+    h('label', { class: 'field-label', for: 'c_email' }, 'Email'),
+    textInput('contact_email', 'name@example.com', 'email', { id: 'c_email', autocomplete: 'email', inputmode: 'email', autocapitalize: 'off', spellcheck: 'false', maxlength: 120, validate: checkEmail }),
+    h('label', { class: 'field-label', for: 'c_phone', style: { marginTop: '18px' } }, 'Phone number'),
+    textInput('contact_phone', '+91 98765 43210', 'tel', { id: 'c_phone', autocomplete: 'tel', inputmode: 'tel', maxlength: 24, validate: checkPhone }),
     h('p', { class: 'media-note', style: { marginTop: '12px' } }, 'Your answers are stored privately and only seen by the research team.'),
     h('p', { class: 'status', id: 'submitStatus', role: 'alert' }),
   ], { submit: true });
@@ -807,7 +847,7 @@
     $('#progress i').style.width = (p * 100).toFixed(1) + '%';
     $('#progress').setAttribute('aria-valuenow', Math.round(p * 100));
     $('#sectionLabel').textContent = st ? st.section : '';
-    $('#counter').textContent = i > 0 ? `${String(i).padStart(2, '0')} / ${String(vis.length - 2).padStart(2, '0')}` : '';
+    $('#counter').textContent = i > 0 && !isEdge ? `${String(i).padStart(2, '0')} / ${String(vis.length - 2).padStart(2, '0')}` : '';
   }
 
   function go(id, dir = 1) {
@@ -825,8 +865,26 @@
     updateNav();
   }
 
+  /** Checks the typed-in fields on the current step. Shows every problem and focuses the first one. */
+  function stepIsValid(id) {
+    let first = null;
+    for (const c of checks) {
+      if (c.step !== id) continue;
+      const msg = c.conds.every(f => f()) ? c.run() : '';
+      c.show(msg);
+      if (msg && !first) first = c;
+    }
+    if (first) {
+      first.el.focus();
+      first.el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      first.el.classList.remove('shake'); void first.el.offsetWidth; first.el.classList.add('shake');
+    }
+    return !first;
+  }
+
   function next() {
     const st = stepById(current);
+    if (!stepIsValid(current)) return;
     if (st && st.submit) return submit();
     const vis = visibleSteps();
     const i = vis.findIndex(x => x.id === current);
