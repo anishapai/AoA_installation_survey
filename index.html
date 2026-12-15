@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Be our audience eyes</title>
+  <meta name="description" content="Share your view of the performance.">
+  <meta name="theme-color" content="#F4F1EA">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,400;1,6..72,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="bg" aria-hidden="true">
+    <svg class="orbit o-a" viewBox="0 0 100 100"><circle cx="50" cy="50" r="49.5"/></svg>
+    <svg class="orbit o-b" viewBox="0 0 100 100"><circle cx="50" cy="50" r="49.5"/></svg>
+  </div>
+
+  <div class="app">
+    <header class="top" id="top">
+      <span class="section-label" id="sectionLabel"></span>
+      <span class="counter" id="counter"></span>
+      <div class="progress" role="progressbar" aria-label="Survey progress" aria-valuemin="0" aria-valuemax="100" id="progress"><i></i></div>
+    </header>
+
+    <main id="steps"></main>
+
+    <nav class="nav" id="nav">
+      <div class="nav-inner">
+        <button class="btn ghost" id="backBtn" type="button" aria-label="Back">
+          <svg viewBox="0 0 24 24" width="22" height="22"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <button class="btn primary" id="nextBtn" type="button">Continue</button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- Honeypot for bots: real people never see or fill this. -->
+  <input type="text" id="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" class="hp">
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
